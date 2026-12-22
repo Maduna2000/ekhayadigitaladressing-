@@ -69,7 +69,10 @@ export function createApp() {
     return c.json({ results: await svc.nearby(c.env.DB, lat, lng, r) });
   });
 
-  app.get("/v1/addresses/:id", async (c) => c.json(await svc.getAddress(c.env.DB, c.req.param("id"))));
+  app.get("/v1/addresses/:id", async (c) => {
+    const viewer = c.req.header("x-device-id") ?? undefined;
+    return c.json(await svc.getAddress(c.env.DB, c.req.param("id"), viewer));
+  });
 
   app.post("/v1/addresses/:id/events", async (c) => {
     const input = parse(eventInput, await json(c));

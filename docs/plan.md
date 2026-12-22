@@ -55,6 +55,19 @@ docs/
 
 Duplicate detection at capture is a first-class concern: warn when a `nearby` result shares the same plot or street components.
 
+## Build status (2026-12-22)
+
+| Milestone | Status |
+|---|---|
+| M0 Foundations | Done: monorepo, CI, schema test, Worker bundles |
+| M1 Core API | Done: 21 API tests |
+| M2 Capture app | First version built: offline capture, queue, class-driven form. Bundles for Android, 18 core tests. **Not yet run on a phone** |
+| M3 Verification flow | First version built: proximity, dwell, neighbour confirmation, landmark check, evidence breakdown. Needs real-device testing |
+| M4 Hardening | Not started: auth, rate limits, privacy controls |
+| M5 Field test | Not started |
+
+Deviations from the plan: the local store uses `expo-sqlite`'s key-value store rather than a full SQLite schema, since the queue and cache are small. Location is foreground only; the stay-here check keeps the screen awake.
+
 ## Milestones (solo, part-time)
 
 Each milestone ends with something demonstrable. Rough sizes assume about 10 hours a week; adjust once the first one is done.

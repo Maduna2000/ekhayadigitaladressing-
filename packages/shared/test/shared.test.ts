@@ -60,6 +60,7 @@ describe("signals", () => {
     expect(scoreProximity({ lat: pin.lat - 0.0005, lng: pin.lng, accuracy_m: 5 }, pin)).toBeLessThan(1);
     expect(scoreProximity({ lat: pin.lat - 0.002, lng: pin.lng, accuracy_m: 5 }, pin)).toBe(0); // ~220 m
     expect(scoreProximity({ ...pin, accuracy_m: 120 }, pin)).toBe(0); // poor fix
+    expect(scoreProximity({ ...pin, accuracy_m: 5, mocked: true }, pin)).toBe(0); // mock-location app
   });
   const t0 = Date.parse("2026-12-22T10:00:00Z");
   const at = (s: number) => new Date(t0 + s * 1000).toISOString();

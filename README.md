@@ -11,6 +11,7 @@ Address verification on top of Eswatini's national addressing standard (SZNS ISO
 
 ```
 apps/api         Cloudflare Worker (Hono) + D1; the HTTP API
+apps/mobile      Expo (React Native) app for capturing and verifying addresses
 packages/shared  confidence, signal scoring, geo helpers, zod schemas
 db/              migrations, schema test
 ```
@@ -31,6 +32,26 @@ pnpm migrate:local
 pnpm dev
 ```
 
+## Mobile app
+
+Expo SDK 58 with Expo Router. It works offline: addresses and evidence are saved on the phone first, then uploaded through a queue that retries safely.
+
+```bash
+cd apps/mobile
+EXPO_PUBLIC_API_URL=http://<your-computer-ip>:8787 pnpm exec expo start
+```
+
+Use a phone on the same network, or a development build (`pnpm exec expo run:android`). The API must be running (`pnpm dev` in `apps/api`). Location needs a real device or an emulator with a mock route.
+
+What it does today:
+
+- **Add an address:** pick a class, fill the components for that class, pin the location while the GPS settles, add landmarks. Saves offline.
+- **Verify:** "I'm at this address" (GPS proximity), a 10-minute stay-here check (GPS dwell), and for other people's addresses a neighbour confirmation and a landmark check.
+- **Addresses near me:** find addresses within 300 m to confirm them.
+- **Upload queue:** shows what is waiting and what the server rejected, with retry and remove.
+
+The logic that matters lives in `apps/mobile/src/core` (plain TypeScript, unit tested): the API client, the offline queue, form validation and the dwell session. Screens in `src/app` are thin.
+
 ## API (v1)
 
 Writes need an `X-Device-Id` header (8-64 characters) until real auth lands.
@@ -49,4 +70,4 @@ Rules worth knowing: the server scores evidence from raw GPS data, so clients ca
 
 ## Status
 
-M0 (foundations) and M1 (core API) are built and tested. Next: M2, the React Native capture app. See the plan.
+M0 (foundations), M1 (core API) and a first version of M2 (capture app) and M3 (verification flow) are built. The app bundles for Android and its core logic is tested, but it has not yet been run on a physical phone. See the plan.

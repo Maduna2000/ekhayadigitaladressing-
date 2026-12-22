@@ -8,7 +8,7 @@ const lat = z.number().min(ESWATINI.latMin).max(ESWATINI.latMax);
 const lng = z.number().min(ESWATINI.lngMin).max(ESWATINI.lngMax);
 const accuracy = z.number().positive().max(10_000);
 
-export const fixInput = z.object({ lat, lng, accuracy_m: accuracy });
+export const fixInput = z.object({ lat, lng, accuracy_m: accuracy, mocked: z.boolean().optional() });
 export const timedFixInput = fixInput.extend({ at: z.string().datetime() });
 
 export const aliasInput = z.object({
@@ -61,3 +61,4 @@ export type AliasInput = z.infer<typeof aliasInput>;
 export type CreateAddressInput = z.infer<typeof createAddressInput>;
 export type EventInput = z.infer<typeof eventInput>;
 export type SyncInput = z.infer<typeof syncInput>;
+export type SyncOp = z.input<typeof syncInput>["ops"][number];

@@ -1,6 +1,6 @@
 import {
   boundingBox, computeConfidence, geohashEncode, haversineM, scoreDwell, scoreProximity, verificationState,
-  type AliasInput, type CreateAddressInput, type EventInput,
+  type AddressView, type AliasInput, type CreateAddressInput, type EventInput, type EvidenceView,
 } from "@ekhaya/shared";
 import { ApiError } from "./errors";
 import { PROFILE_CODE, nowIso, type D1Like } from "./db";
@@ -27,29 +27,12 @@ interface AddressRow {
   updated_at: string;
 }
 
-export interface AddressView {
-  id: string;
-  class: string;
-  official_id: string | null;
-  formatted: string | null;
-  postcode: string | null;
-  position: { lat: number; lng: number; accuracy_m: number | null };
-  lifecycle: string;
-  source: string;
-  confidence: number;
-  verification: string;
-  verified_at: string | null;
-  components: Record<string, string>;
-  aliases: { id: number; alias: string; alias_type: string; language: string }[];
-  created_at: string;
-  updated_at: string;
-}
 
 const ADDRESS_SELECT = `SELECT a.*, ac.code AS class_code FROM address a JOIN address_class ac ON ac.id = a.class_id`;
 
 // ------------------------------------------------------------------ read ---
 
-export async function getAddress(db: D1Like, id: string): Promise<AddressView> {
+export async function getAddress(db: D1Like, id: string, viewer?: string): Promise<AddressView> {
   const row = await db.prepare(`${ADDRESS_SELECT} WHERE a.id = ?`).bind(id).first<AddressRow>();
   if (!row) throw new ApiError(404, "not_found", "Address not found");
   const comps = await db
@@ -63,6 +46,15 @@ export async function getAddress(db: D1Like, id: string): Promise<AddressView> {
     .prepare(`SELECT id, alias, alias_type, language FROM address_alias WHERE address_id = ? ORDER BY id`)
     .bind(id)
     .all<AddressView["aliases"][number]>();
+  const evidence = await db
+    .prepare(
+      `SELECT w.signal, w.weight, COALESCE(MAX(e.score), 0) AS best_score,
+              COUNT(DISTINCT CASE WHEN e.score > 0 THEN e.actor_id END) AS contributors
+       FROM signal_weight w LEFT JOIN address_event e ON e.signal = w.signal AND e.address_id = ?
+       GROUP BY w.signal, w.weight ORDER BY w.weight DESC, w.signal`,
+    )
+    .bind(id)
+    .all<EvidenceView>();
   return {
     id: row.id,
     class: row.class_code,
@@ -77,6 +69,8 @@ export async function getAddress(db: D1Like, id: string): Promise<AddressView> {
     verified_at: row.verified_at,
     components: Object.fromEntries(comps.results.map((c) => [c.code, c.value])),
     aliases: aliases.results,
+    evidence: evidence.results,
+    is_mine: !!viewer && row.created_by === viewer,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -159,7 +153,7 @@ export async function createAddress(
     const existing = await db.prepare(`SELECT created_by FROM address WHERE id = ?`).bind(input.id).first<{ created_by: string | null }>();
     if (existing) {
       if (existing.created_by !== actor) throw new ApiError(409, "id_conflict", "That id is already used");
-      return { created: false, address: await getAddress(db, input.id) };
+      return { created: false, address: await getAddress(db, input.id, actor) };
     }
   }
 
@@ -242,7 +236,7 @@ export async function createAddress(
     ),
   ];
   await db.batch(stmts);
-  return { created: true, address: await getAddress(db, id) };
+  return { created: true, address: await getAddress(db, id, actor) };
 }
 
 // ----------------------------------------------------------------- alias ---
@@ -262,7 +256,7 @@ export async function addAlias(db: D1Like, actor: string, addressId: string, inp
       .bind(addressId, input.alias, input.alias_type, input.language)
       .run();
   }
-  return getAddress(db, addressId);
+  return getAddress(db, addressId, actor);
 }
 
 // ---------------------------------------------------------------- events ---
@@ -300,7 +294,7 @@ export async function addEvent(
       .first<{ id: number; address_id: string; actor_id: string | null; signal: string; score: number }>();
     if (prior) {
       if (prior.address_id !== addressId || prior.actor_id !== actor) throw new ApiError(409, "id_conflict", "That event id is already used");
-      return { event: { id: prior.id, signal: prior.signal, score: prior.score }, duplicate: true, address: await getAddress(db, addressId) };
+      return { event: { id: prior.id, signal: prior.signal, score: prior.score }, duplicate: true, address: await getAddress(db, addressId, actor) };
     }
   }
 
@@ -311,7 +305,7 @@ export async function addEvent(
   switch (input.signal) {
     case "gps_proximity": {
       score = scoreProximity(input.fix, pin);
-      where = input.fix;
+      where = { lat: input.fix.lat, lng: input.fix.lng, accuracy_m: input.fix.accuracy_m };
       detail = { distance_m: Math.round(haversineM(input.fix, pin)) };
       break;
     }
@@ -322,7 +316,7 @@ export async function addEvent(
       if (Math.max(...times) - Math.min(...times) > MAX_SPAN_MS) throw new ApiError(422, "span_too_long", "Samples span more than 6 hours");
       score = scoreDwell(input.samples, pin);
       const last = input.samples[input.samples.length - 1]!;
-      where = last;
+      where = { lat: last.lat, lng: last.lng, accuracy_m: last.accuracy_m };
       detail = { samples: input.samples.length, seconds: Math.round((Math.max(...times) - Math.min(...times)) / 1000) };
       break;
     }
@@ -332,7 +326,7 @@ export async function addEvent(
         .prepare(`SELECT id FROM address_alias WHERE address_id = ? AND lower(alias) = lower(?) AND alias_type IN ('landmark','local_name')`)
         .bind(addressId, input.landmark)
         .first<{ id: number }>();
-      if (!hit) return { event: null, matched: false, address: await getAddress(db, addressId) };
+      if (!hit) return { event: null, matched: false, address: await getAddress(db, addressId, actor) };
       score = 1;
       detail = { landmark: input.landmark, alias_id: hit.id };
       break;
@@ -363,7 +357,7 @@ export async function addEvent(
   return {
     event: { id: eventId, signal: input.signal, score },
     ...(input.signal === "landmark_match" ? { matched: true } : {}),
-    address: await getAddress(db, addressId),
+    address: await getAddress(db, addressId, actor),
   };
 }
 

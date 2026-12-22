@@ -14,6 +14,8 @@ export const DWELL_MIN_VALID_RATIO = 0.8;
 
 export interface Fix extends LatLng {
   accuracy_m: number;
+  /** Set by the OS when the position comes from a mock-location app. Scores zero. */
+  mocked?: boolean;
 }
 export interface TimedFix extends Fix {
   at: string | number;
@@ -22,7 +24,7 @@ export interface TimedFix extends Fix {
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
 
 export function scoreProximity(fix: Fix, pin: LatLng): number {
-  if (fix.accuracy_m > MAX_FIX_ACCURACY_M) return 0;
+  if (fix.mocked || fix.accuracy_m > MAX_FIX_ACCURACY_M) return 0;
   const d = haversineM(fix, pin);
   if (d <= PROXIMITY_FULL_M) return 1;
   if (d >= PROXIMITY_ZERO_M) return 0;
@@ -32,7 +34,7 @@ export function scoreProximity(fix: Fix, pin: LatLng): number {
 export function scoreDwell(samples: TimedFix[], pin: LatLng): number {
   if (samples.length < DWELL_MIN_SAMPLES) return 0;
   const sorted = [...samples].sort((a, b) => +new Date(a.at) - +new Date(b.at));
-  const valid = sorted.filter((s) => s.accuracy_m <= MAX_FIX_ACCURACY_M && haversineM(s, pin) <= DWELL_RADIUS_M);
+  const valid = sorted.filter((s) => !s.mocked && s.accuracy_m <= MAX_FIX_ACCURACY_M && haversineM(s, pin) <= DWELL_RADIUS_M);
   if (valid.length < DWELL_MIN_SAMPLES) return 0;
   if (valid.length / sorted.length < DWELL_MIN_VALID_RATIO) return 0;
   const first = valid[0]!;

@@ -162,6 +162,28 @@ describe("evidence and confidence", () => {
     expect(poor.body.event.score).toBe(0);
   });
 
+  it("gives no score to mock-location fixes", async () => {
+    const id = await createStreet();
+    const r = await call("POST", `/v1/addresses/${id}/events`, { signal: "gps_proximity", fix: { ...here, mocked: true } }, ALICE);
+    expect(r.body.event.score).toBe(0);
+    expect(r.body.address.verification).toBe("provisional");
+  });
+
+  it("reports per-signal evidence and whether the viewer owns the address", async () => {
+    const id = await createStreet();
+    await call("POST", `/v1/addresses/${id}/events`, { signal: "gps_proximity", fix: here }, ALICE);
+    await call("POST", `/v1/addresses/${id}/events`, { signal: "attestation" }, BOB);
+    const mine = await call("GET", `/v1/addresses/${id}`, undefined, ALICE);
+    expect(mine.body.is_mine).toBe(true);
+    const sig = (n: string) => mine.body.evidence.find((e: any) => e.signal === n);
+    expect(mine.body.evidence.map((e: any) => e.signal)).toEqual(["gps_proximity", "gps_dwell", "landmark_match", "attestation", "delivery"]);
+    expect(sig("gps_proximity")).toMatchObject({ weight: 0.4, best_score: 1, contributors: 1 });
+    expect(sig("attestation")).toMatchObject({ best_score: 1, contributors: 1 });
+    expect(sig("gps_dwell")).toMatchObject({ best_score: 0, contributors: 0 });
+    expect((await call("GET", `/v1/addresses/${id}`, undefined, BOB)).body.is_mine).toBe(false);
+    expect((await call("GET", `/v1/addresses/${id}`)).body.is_mine).toBe(false);
+  });
+
   it("scores dwell from samples and rejects implausible times", async () => {
     const id = await createStreet();
     const now = Date.now();

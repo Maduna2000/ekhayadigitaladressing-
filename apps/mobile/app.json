@@ -1,0 +1,46 @@
+{
+  "expo": {
+    "name": "Ekhaya",
+    "slug": "ekhaya",
+    "scheme": "ekhaya",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "sz.ekhaya.app",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Ekhaya uses your location to record and confirm addresses."
+      }
+    },
+    "android": {
+      "package": "sz.ekhaya.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Ekhaya uses your location to record and confirm addresses.",
+          "isAndroidBackgroundLocationEnabled": false
+        }
+      ]
+    ],
+    "extra": {
+      "apiUrl": "http://localhost:8787"
+    }
+  }
+}
