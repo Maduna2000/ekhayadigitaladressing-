@@ -40,7 +40,7 @@
       ]
     ],
     "extra": {
-      "apiUrl": "http://localhost:8787"
+      "apiUrl": "http://localhost:4000/api"
     }
   }
 }

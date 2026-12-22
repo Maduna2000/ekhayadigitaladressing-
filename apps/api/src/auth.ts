@@ -1,5 +1,5 @@
 import { normalizePhone, phoneLast4, type MeResponse, type SessionResponse } from "@ekhaya/shared";
-import type { D1Like } from "./db";
+import type { Db } from "./db";
 import { ApiError } from "./errors";
 import { hmacHex, randomCode, randomToken, sha256Hex, timingSafeEqual } from "./crypto";
 import { POLICY } from "./policy";
@@ -21,7 +21,7 @@ export function requireSecret(secret: string | undefined): string {
 
 // --------------------------------------------------------------- sessions ---
 
-async function issueSession(db: D1Like, userId: string, nowMs: number) {
+async function issueSession(db: Db, userId: string, nowMs: number) {
   const token = randomToken();
   const expiresAt = iso(nowMs + SESSION_LIFETIME_MS);
   await db
@@ -32,7 +32,7 @@ async function issueSession(db: D1Like, userId: string, nowMs: number) {
 }
 
 /** Resolve a bearer token to a user. Sessions renew themselves once half their life is used. */
-export async function authenticate(db: D1Like, header: string | undefined, nowMs: number): Promise<{ userId: string; tokenHash: string } | null> {
+export async function authenticate(db: Db, header: string | undefined, nowMs: number): Promise<{ userId: string; tokenHash: string } | null> {
   const m = /^Bearer (ekh_[A-Za-z0-9_-]{40,64})$/.exec(header ?? "");
   if (!m) return null;
   const tokenHash = await sha256Hex(m[1]!);
@@ -47,11 +47,11 @@ export async function authenticate(db: D1Like, header: string | undefined, nowMs
   return { userId: row.user_id, tokenHash };
 }
 
-export async function revokeSession(db: D1Like, tokenHash: string) {
+export async function revokeSession(db: Db, tokenHash: string) {
   await db.prepare(`DELETE FROM session WHERE token_hash = ?`).bind(tokenHash).run();
 }
 
-export async function me(db: D1Like, userId: string): Promise<MeResponse> {
+export async function me(db: Db, userId: string): Promise<MeResponse> {
   const u = await db.prepare(`SELECT phone_last4 FROM app_user WHERE id = ?`).bind(userId).first<{ phone_last4: string | null }>();
   return { anonymous: !u?.phone_last4, phone_last4: u?.phone_last4 ?? null };
 }
@@ -59,7 +59,7 @@ export async function me(db: D1Like, userId: string): Promise<MeResponse> {
 // -------------------------------------------------------------- anonymous ---
 
 /** Every install starts as an anonymous user so it can work immediately. Phone sign-in comes later. */
-export async function createAnonymous(db: D1Like, nowMs: number): Promise<SessionResponse> {
+export async function createAnonymous(db: Db, nowMs: number): Promise<SessionResponse> {
   const userId = crypto.randomUUID();
   await db.prepare(`INSERT INTO app_user (id, created_at) VALUES (?, ?)`).bind(userId, iso(nowMs)).run();
   const s = await issueSession(db, userId, nowMs);
@@ -69,7 +69,7 @@ export async function createAnonymous(db: D1Like, nowMs: number): Promise<Sessio
 // -------------------------------------------------------------- phone OTP ---
 
 export interface OtpDeps {
-  db: D1Like;
+  db: Db;
   secret: string;
   limiter: RateLimiter;
   now: () => number;
@@ -180,11 +180,17 @@ export async function verifyOtp(
 }
 
 /** Move everything from one account to another, then remove the emptied account. */
-export async function mergeUsers(db: D1Like, fromId: string, toId: string) {
+export async function mergeUsers(db: Db, fromId: string, toId: string) {
   await db.batch([
     db.prepare(`UPDATE address SET created_by = ? WHERE created_by = ?`).bind(toId, fromId),
-    // If both accounts gave the same evidence (one attestation per person), keep one.
-    db.prepare(`UPDATE OR IGNORE address_event SET actor_id = ? WHERE actor_id = ?`).bind(toId, fromId),
+    // If both accounts gave the same evidence (one attestation per person), keep one: the target's.
+    db
+      .prepare(
+        `UPDATE address_event e SET actor_id = ? WHERE e.actor_id = ?
+         AND NOT (e.signal = 'attestation' AND EXISTS (
+           SELECT 1 FROM address_event x WHERE x.address_id = e.address_id AND x.signal = 'attestation' AND x.actor_id = ?))`,
+      )
+      .bind(toId, fromId, toId),
     db.prepare(`DELETE FROM address_event WHERE actor_id = ?`).bind(fromId),
     // Nobody can vouch for their own address, even after two accounts become one.
     db

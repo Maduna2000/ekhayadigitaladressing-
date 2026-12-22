@@ -22,6 +22,15 @@ export interface AppOptions {
 
 const MAX_BODY_BYTES = 256 * 1024;
 
+/**
+ * The caller's address, for per-IP limits. Each trusted proxy appends the address it received the request from,
+ * so the real client is `hops` entries from the right; anything further left is client-supplied and can be forged.
+ */
+export function clientIp(forwardedFor: string | undefined, hops = 1): string {
+  const parts = (forwardedFor ?? "").split(",").map((p) => p.trim()).filter(Boolean);
+  return parts[parts.length - Math.max(1, hops)] ?? "unknown";
+}
+
 function parse<S extends ZodTypeAny>(schema: S, data: unknown): output<S> {
   const r = schema.safeParse(data);
   if (!r.success) {
@@ -59,7 +68,7 @@ export function createApp(opts: AppOptions = {}) {
   // Every API request: size cap, then a per-IP limit.
   app.use("/v1/*", async (c, next) => {
     if (Number(c.req.header("content-length") ?? 0) > MAX_BODY_BYTES) throw new ApiError(413, "payload_too_large", "Request is too large");
-    const ip = c.req.header("cf-connecting-ip") ?? "unknown";
+    const ip = clientIp(c.req.header("x-forwarded-for"), c.env.TRUSTED_PROXY_HOPS);
     const limiter = new RateLimiter(c.env.DB, now);
     c.set("ip", ip);
     c.set("limiter", limiter);

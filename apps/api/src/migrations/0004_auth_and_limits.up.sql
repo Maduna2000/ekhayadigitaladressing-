@@ -34,7 +34,7 @@ CREATE INDEX idx_otp_phone ON otp_challenge(phone_hash, created_at);
 -- Fixed-window counters. key = '<policy>:<subject>', window_start = unix seconds.
 CREATE TABLE rate_limit (
   key          TEXT NOT NULL,
-  window_start INTEGER NOT NULL,
+  window_start BIGINT  NOT NULL,
   count        INTEGER NOT NULL,
   PRIMARY KEY (key, window_start)
-) WITHOUT ROWID;
+);

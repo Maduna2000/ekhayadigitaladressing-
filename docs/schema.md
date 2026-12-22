@@ -26,4 +26,11 @@ verification layer on top; it does not invent a competing address format.
 The 59 inkhundla, umphakatsi, sigodzi and the full postcode list need a verified source. The seed contains only
 the four regions and the postcodes named in the project context.
 
-Check: `python3 db/test_schema.py`
+Check: `pnpm --filter @ekhaya/api test` (`apps/api/test/schema.test.ts` loads the migrations into an in-process Postgres and checks the constraints)
+
+## Storage notes (Postgres)
+
+- Timestamps are ISO-8601 UTC **text** (`2026-12-22T09:30:00.000Z`), not `timestamptz`. They sort and compare correctly as strings, and the API and app already exchange them in that form.
+- Coordinates and scores are `DOUBLE PRECISION` (Postgres `REAL` is 4 bytes and would round a position by metres).
+- `window_start` in `rate_limit` is `BIGINT` so unix seconds do not overflow in 2038.
+- Reference tables are seeded with explicit ids; the identity sequences are moved past them at the end of `0002`.

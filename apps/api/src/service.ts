@@ -3,7 +3,7 @@ import {
   type AddressView, type AliasInput, type CreateAddressInput, type EventInput, type EvidenceView,
 } from "@ekhaya/shared";
 import { ApiError } from "./errors";
-import { PROFILE_CODE, nowIso, type D1Like } from "./db";
+import { PROFILE_CODE, isUniqueViolation, nowIso, type Db } from "./db";
 import type { Guard } from "./policy";
 
 // ----------------------------------------------------------------- types ---
@@ -33,7 +33,7 @@ const ADDRESS_SELECT = `SELECT a.*, ac.code AS class_code FROM address a JOIN ad
 
 // ------------------------------------------------------------------ read ---
 
-export async function getAddress(db: D1Like, id: string, viewer?: string): Promise<AddressView> {
+export async function getAddress(db: Db, id: string, viewer?: string): Promise<AddressView> {
   const row = await db.prepare(`${ADDRESS_SELECT} WHERE a.id = ?`).bind(id).first<AddressRow>();
   if (!row) throw new ApiError(404, "not_found", "Address not found");
   const comps = await db
@@ -50,7 +50,7 @@ export async function getAddress(db: D1Like, id: string, viewer?: string): Promi
   const evidence = await db
     .prepare(
       `SELECT w.signal, w.weight, COALESCE(MAX(e.score), 0) AS best_score,
-              COUNT(DISTINCT CASE WHEN e.score > 0 THEN e.actor_id END) AS contributors
+              COUNT(DISTINCT CASE WHEN e.score > 0 THEN e.actor_id END)::int AS contributors
        FROM signal_weight w LEFT JOIN address_event e ON e.signal = w.signal AND e.address_id = ?
        GROUP BY w.signal, w.weight ORDER BY w.weight DESC, w.signal`,
     )
@@ -78,7 +78,7 @@ export async function getAddress(db: D1Like, id: string, viewer?: string): Promi
 }
 
 /** Addresses created by this user, newest first. Used to restore them on a new phone. */
-export async function listMine(db: D1Like, actor: string): Promise<AddressView[]> {
+export async function listMine(db: Db, actor: string): Promise<AddressView[]> {
   const rows = await db
     .prepare(`SELECT id FROM address WHERE created_by = ? ORDER BY created_at DESC, id LIMIT 50`)
     .bind(actor)
@@ -86,7 +86,7 @@ export async function listMine(db: D1Like, actor: string): Promise<AddressView[]
   return Promise.all(rows.results.map((r) => getAddress(db, r.id, actor)));
 }
 
-export async function getProfile(db: D1Like) {
+export async function getProfile(db: Db) {
   const profile = await db
     .prepare(`SELECT code, name, version, confirmed, source FROM profile WHERE code = ?`)
     .bind(PROFILE_CODE)
@@ -128,7 +128,7 @@ export async function getProfile(db: D1Like) {
   };
 }
 
-export async function nearby(db: D1Like, lat: number, lng: number, radiusM: number) {
+export async function nearby(db: Db, lat: number, lng: number, radiusM: number) {
   const box = boundingBox({ lat, lng }, radiusM);
   const rows = await db
     .prepare(
@@ -154,7 +154,7 @@ export async function nearby(db: D1Like, lat: number, lng: number, radiusM: numb
 // ---------------------------------------------------------------- create ---
 
 export async function createAddress(
-  db: D1Like,
+  db: Db,
   actor: string,
   input: CreateAddressInput,
   guard?: Guard,
@@ -253,7 +253,7 @@ export async function createAddress(
 
 // ----------------------------------------------------------------- alias ---
 
-export async function addAlias(db: D1Like, actor: string, addressId: string, input: AliasInput) {
+export async function addAlias(db: Db, actor: string, addressId: string, input: AliasInput) {
   const row = await db.prepare(`SELECT created_by FROM address WHERE id = ?`).bind(addressId).first<{ created_by: string | null }>();
   if (!row) throw new ApiError(404, "not_found", "Address not found");
   // Only the creator adds aliases; otherwise anyone could plant a landmark and then "match" it.
@@ -285,7 +285,7 @@ export interface EventResult {
 }
 
 export async function addEvent(
-  db: D1Like,
+  db: Db,
   actor: string,
   addressId: string,
   input: EventInput,
@@ -364,7 +364,7 @@ export async function addEvent(
       .first<{ id: number }>())!;
     eventId = res.id;
   } catch (e) {
-    if (String(e).includes("UNIQUE")) throw new ApiError(409, "already_recorded", "You have already submitted this evidence");
+    if (isUniqueViolation(e)) throw new ApiError(409, "already_recorded", "You have already submitted this evidence");
     throw e;
   }
 
@@ -377,7 +377,7 @@ export async function addEvent(
 }
 
 /** Recompute confidence and verification state from the evidence rows. */
-export async function recompute(db: D1Like, addressId: string, createdBy: string | null) {
+export async function recompute(db: Db, addressId: string, createdBy: string | null) {
   const w = await db.prepare(`SELECT signal, weight FROM signal_weight`).all<{ signal: string; weight: number }>();
   const weights = Object.fromEntries(w.results.map((r) => [r.signal, r.weight]));
   const ev = await db
@@ -386,7 +386,7 @@ export async function recompute(db: D1Like, addressId: string, createdBy: string
     .all<{ signal: string; score: number }>();
   const confidence = computeConfidence(weights, ev.results);
   const ind = await db
-    .prepare(`SELECT 1 AS x FROM address_event WHERE address_id = ? AND actor_id IS NOT NULL AND actor_id IS NOT ? AND score > 0 LIMIT 1`)
+    .prepare(`SELECT 1 AS x FROM address_event WHERE address_id = ? AND actor_id IS NOT NULL AND actor_id IS DISTINCT FROM ?::text AND score > 0 LIMIT 1`)
     .bind(addressId, createdBy)
     .first();
   const state = verificationState(confidence, { independent: !!ind });
@@ -394,8 +394,8 @@ export async function recompute(db: D1Like, addressId: string, createdBy: string
   await db
     .prepare(
       `UPDATE address SET confidence = ?,
-         verification = CASE WHEN verification IN ('disputed','stale') THEN verification ELSE ? END,
-         verified_at = CASE WHEN ? = 'verified' THEN COALESCE(verified_at, ?) ELSE verified_at END,
+         verification = CASE WHEN verification IN ('disputed','stale') THEN verification ELSE ?::text END,
+         verified_at = CASE WHEN ?::text = 'verified' THEN COALESCE(verified_at, ?::text) ELSE verified_at END,
          updated_at = ?
        WHERE id = ?`,
     )

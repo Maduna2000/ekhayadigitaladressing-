@@ -61,3 +61,9 @@ INSERT INTO signal_weight (signal, weight) VALUES
   ('landmark_match',0.20),
   ('attestation',   0.10),
   ('delivery',      0.00);   -- courier delivery confirmation; set a weight when the signal goes live
+
+-- Seeded rows carry explicit ids; point each identity past them so later inserts do not collide.
+SELECT setval(pg_get_serial_sequence('profile', 'id'),         (SELECT max(id) FROM profile));
+SELECT setval(pg_get_serial_sequence('address_class', 'id'),   (SELECT max(id) FROM address_class));
+SELECT setval(pg_get_serial_sequence('component_type', 'id'),  (SELECT max(id) FROM component_type));
+SELECT setval(pg_get_serial_sequence('admin_unit', 'id'),      (SELECT max(id) FROM admin_unit));

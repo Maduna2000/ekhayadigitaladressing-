@@ -1,6 +1,6 @@
 node_modules/
-.wrangler/
+.encore/
 dist/
-.dev.vars
 *.log
 .DS_Store
+.env

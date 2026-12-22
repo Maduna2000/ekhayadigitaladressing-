@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
-import { createTestD1 } from "./d1";
+import { createTestDb } from "./pg";
 
 let ALICE = "";
 let BOB = "";
@@ -16,19 +16,19 @@ const street = {
 };
 
 let app: ReturnType<typeof createApp>;
-let env: { DB: ReturnType<typeof createTestD1>; AUTH_SECRET: string };
+let env: { DB: Awaited<ReturnType<typeof createTestDb>>; AUTH_SECRET: string };
 let ipCounter = 0;
 
 /** A new anonymous account, each from its own IP so sign-up limits do not interfere. */
 async function signup(): Promise<string> {
   const ip = `10.1.${Math.floor(++ipCounter / 250)}.${ipCounter % 250}`;
-  const res = await app.request("/v1/auth/anonymous", { method: "POST", headers: { "cf-connecting-ip": ip } }, env);
+  const res = await app.request("/v1/auth/anonymous", { method: "POST", headers: { "x-forwarded-for": ip } }, env);
   return ((await res.json()) as any).token;
 }
 
 beforeEach(async () => {
   app = createApp();
-  env = { DB: createTestD1(), AUTH_SECRET: "test-secret-test-secret-1234" };
+  env = { DB: await createTestDb(), AUTH_SECRET: "test-secret-test-secret-1234" };
   ALICE = await signup();
   BOB = await signup();
   CARA = await signup();

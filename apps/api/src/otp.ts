@@ -5,7 +5,7 @@ export interface OtpSender {
   send(phoneE164: string, message: string): Promise<void>;
 }
 
-/** Development only: prints the message to the Worker log instead of sending an SMS. */
+/** Development only: prints the message to the server log instead of sending an SMS. */
 export const consoleSender: OtpSender = {
   async send(phone, message) {
     console.log(`[otp:dev] to ${phone}: ${message}`);

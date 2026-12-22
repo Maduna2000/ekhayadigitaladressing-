@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
-import { createTestD1 } from "./d1";
+import { createTestDb } from "./pg";
 import { SESSION_LIFETIME_MS } from "../src/auth";
 import { RateLimiter } from "../src/ratelimit";
 import { POLICY } from "../src/policy";
@@ -26,7 +26,7 @@ async function req(method: string, path: string, body?: unknown, opts: { token?:
       method,
       headers: {
         "content-type": "application/json",
-        "cf-connecting-ip": opts.ip ?? nextIp(),
+        "x-forwarded-for": opts.ip ?? nextIp(),
         ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}),
         ...opts.headers,
       },
@@ -52,12 +52,12 @@ const street = (plot: string, extra: object = {}) => ({
   ...extra,
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   t = T0;
   sent = [];
   failSend = false;
   ipN = 0;
-  env = { DB: createTestD1(), AUTH_SECRET: "test-secret-test-secret-1234" };
+  env = { DB: await createTestDb(), AUTH_SECRET: "test-secret-test-secret-1234" };
   app = createApp({
     now: () => t,
     otpSender: { send: async (to, message) => { if (failSend) throw new Error("gateway down"); sent.push({ to, message }); } },
@@ -232,7 +232,7 @@ describe("failing closed", () => {
   it("does not use the console sender in production", async () => {
     const prod = createApp({ now: () => t });
     env.ENVIRONMENT = "production";
-    const res = await prod.request("/v1/auth/otp/request", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": nextIp() }, body: JSON.stringify({ phone: PHONE }) }, env);
+    const res = await prod.request("/v1/auth/otp/request", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": nextIp() }, body: JSON.stringify({ phone: PHONE }) }, env);
     expect(res.status).toBe(503);
     expect(((await res.json()) as any).error.code).toBe("otp_unavailable");
   });

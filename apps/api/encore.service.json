@@ -1,0 +1,11 @@
+{
+  "name": "addressing",
+  "lang": "typescript",
+  "description": "Ekhaya addressing and verification API",
+  "entry": "src/server.ts",
+  "dev": { "script": "dev" },
+  "api": {
+    "specs": [{ "type": "http", "prefix": "/", "name": "addressing" }],
+    "expose": [{ "gateway": "api", "path": "/{*rest}" }]
+  }
+}

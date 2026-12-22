@@ -5,8 +5,8 @@
   "scripts": {
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "test:schema": "python3 db/test_schema.py",
-    "check": "pnpm typecheck && pnpm test && pnpm test:schema"
+    "check": "pnpm typecheck && pnpm test",
+    "dev:api": "encore run"
   },
   "devDependencies": {
     "typescript": "^5.7.0",
