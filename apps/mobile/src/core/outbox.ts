@@ -22,6 +22,8 @@ export interface FlushResult {
   failed: number;
   /** True when the server could not be reached (or answered 5xx); the ops stay queued. */
   offline: boolean;
+  /** The server rejected the session (401). Ops stay queued until the user signs in again. */
+  unauthorized?: boolean;
   applied: Applied[];
 }
 
@@ -109,6 +111,11 @@ export class Outbox extends Emitter {
       try {
         results = await api.sync(batch.map((b) => b.op));
       } catch (e) {
+        if (e instanceof HttpError && e.status === 401) {
+          out.offline = true;
+          out.unauthorized = true;
+          return out;
+        }
         const transient = e instanceof NetworkError || (e instanceof HttpError && RETRYABLE.has(e.status));
         if (transient) {
           await this.mutate(() => void (this.items = this.items.map((i) => (batch.some((b) => b.key === i.key) ? { ...i, attempts: i.attempts + 1 } : i))));

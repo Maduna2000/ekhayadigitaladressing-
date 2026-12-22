@@ -1,7 +1,8 @@
 import { Text } from "react-native";
 import { useApp, useStore } from "@/state/app";
 import { Screen } from "@/components/Screen";
-import { Banner, Button, Card, Heading, Muted, theme } from "@/components/ui";
+import { router } from "expo-router";
+import { Banner, Button, Card, Heading, Muted, confirm, theme } from "@/components/ui";
 import { API_URL } from "@/platform/config";
 
 function describe(op: { op: string; body?: unknown }) {
@@ -21,6 +22,33 @@ export default function Settings() {
 
   return (
     <Screen>
+      <Heading>Account</Heading>
+      <Card>
+        {app.account.expired ? (
+          <Muted>Signed out. Sign in to upload your changes.</Muted>
+        ) : app.account.phoneLast4 ? (
+          <Muted>Signed in with the phone number ending {app.account.phoneLast4}.</Muted>
+        ) : (
+          <Muted>Anonymous account. Sign in with your phone to keep your addresses if you change phones.</Muted>
+        )}
+        {!app.account.phoneLast4 || app.account.expired ? (
+          <Button title="Sign in with my phone" kind="secondary" onPress={() => router.push("/sign-in")} style={{ marginTop: 8, marginBottom: 0 }} />
+        ) : (
+          <Button
+            title="Sign out"
+            kind="danger"
+            style={{ marginTop: 8, marginBottom: 0 }}
+            onPress={async () => {
+              const waiting = app.outbox.pending().length;
+              const msg = waiting ? `${waiting} change${waiting === 1 ? " has" : "s have"} not uploaded yet. They stay on this phone until you sign in again.` : "You can sign in again with your phone number.";
+              if (!(await confirm("Sign out?", msg, "Sign out"))) return;
+              await app.api.logout().catch(() => undefined);
+              await app.session.end();
+            }}
+          />
+        )}
+      </Card>
+
       <Heading>Upload queue</Heading>
       {app.lastSyncOffline ? <Banner tone="warn">The server could not be reached. Changes stay on this phone until it can.</Banner> : null}
       <Muted style={{ marginBottom: 8 }}>{pending.length} waiting · {failed.length} rejected</Muted>
@@ -45,7 +73,6 @@ export default function Settings() {
       <Card>
         <Muted>Address formats: {app.profile ? `${app.profile.profile.name} (${app.profile.profile.version}${app.profile.profile.confirmed ? "" : ", draft"})` : "not downloaded"}</Muted>
         <Muted>Server: {API_URL}</Muted>
-        <Muted>This phone’s anonymous ID: {app.deviceId}</Muted>
       </Card>
     </Screen>
   );

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   computeConfidence, verificationState, geohashEncode, haversineM, boundingBox, inEswatini,
-  scoreProximity, scoreDwell, createAddressInput, eventInput,
+  scoreProximity, scoreDwell, createAddressInput, eventInput, normalizePhone, otpVerifyInput,
 } from "../src";
 
 const pin = { lat: -26.51, lng: 31.3 };
@@ -93,5 +93,22 @@ describe("schemas", () => {
     expect(eventInput.safeParse({ signal: "attestation" }).success).toBe(true);
     expect(eventInput.safeParse({ signal: "gps_proximity" }).success).toBe(false);
     expect(eventInput.safeParse({ signal: "delivery" }).success).toBe(false);
+  });
+});
+
+describe("phone", () => {
+  it("normalises Eswatini numbers in the common ways people type them", () => {
+    for (const v of ["7612 3456", "76123456", "268 7612 3456", "+268 7612 3456", "00268-7612-3456", "(+268) 76123456"]) {
+      expect(normalizePhone(v)).toBe("+26876123456");
+    }
+  });
+  it("accepts other international numbers and rejects junk", () => {
+    expect(normalizePhone("+27 82 123 4567")).toBe("+27821234567");
+    for (const v of ["", "abc", "1234", "+268 123", "+2687612345678", "0761234567890123456"]) expect(normalizePhone(v)).toBeNull();
+  });
+  it("requires a six digit code", () => {
+    expect(otpVerifyInput.safeParse({ phone: "76123456", code: "123456" }).success).toBe(true);
+    expect(otpVerifyInput.safeParse({ phone: "76123456", code: "12345" }).success).toBe(false);
+    expect(otpVerifyInput.safeParse({ phone: "76123456", code: "12345a" }).success).toBe(false);
   });
 });

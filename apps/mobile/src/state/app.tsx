@@ -4,16 +4,19 @@ import type { ProfileResponse } from "@ekhaya/shared";
 import { createApi, type Api } from "@/core/api";
 import { Outbox, type FlushResult } from "@/core/outbox";
 import { MineStore } from "@/core/mine";
+import { Session, type SessionSnapshot } from "@/core/session";
 import { readJson } from "@/core/kv";
-import { getDeviceId, newId } from "@/platform/device";
+import { newId } from "@/platform/ids";
 import { kv } from "@/platform/storage";
+import { tokenStore } from "@/platform/session";
 import { API_URL } from "@/platform/config";
 
 interface AppValue {
-  deviceId: string;
   api: Api;
   outbox: Outbox;
   mine: MineStore;
+  session: Session;
+  account: SessionSnapshot;
   profile: ProfileResponse | null;
   profileError: string | null;
   /** Push queued writes to the server; safe to call any time. */
@@ -24,9 +27,10 @@ interface AppValue {
 
 const Ctx = createContext<AppValue | null>(null);
 const PROFILE_KEY = "profile.v1";
+const NOTHING: FlushResult = { sent: 0, failed: 0, offline: false, applied: [] };
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [boot, setBoot] = useState<{ deviceId: string; outbox: Outbox; mine: MineStore } | null>(null);
+  const [boot, setBoot] = useState<{ outbox: Outbox; mine: MineStore; session: Session } | null>(null);
   const [profile, setProfile] = useState<ProfileResponse | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -34,23 +38,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     (async () => {
-      const deviceId = await getDeviceId();
+      const session = new Session(tokenStore, kv);
       const outbox = new Outbox(kv, newId);
       const mine = new MineStore(kv);
-      await Promise.all([outbox.load(), mine.load()]);
+      await Promise.all([session.load(), outbox.load(), mine.load()]);
       setProfile(await readJson<ProfileResponse | null>(kv, PROFILE_KEY, null));
-      setBoot({ deviceId, outbox, mine });
+      setBoot({ outbox, mine, session });
     })();
   }, []);
 
-  const api = useMemo(() => (boot ? createApi({ baseUrl: API_URL, deviceId: boot.deviceId }) : null), [boot]);
+  const api = useMemo(
+    () => (boot ? createApi({ baseUrl: API_URL, getToken: () => boot.session.token, onUnauthorized: () => void boot.session.end() }) : null),
+    [boot],
+  );
 
   const sync = useCallback(async (): Promise<FlushResult> => {
-    if (!boot || !api) return { sent: 0, failed: 0, offline: false, applied: [] };
+    if (!boot || !api) return NOTHING;
+    if (!(await boot.session.ensure(api))) return NOTHING;
     setSyncing(true);
     try {
       const res = await boot.outbox.flush(api);
-      setLastSyncOffline(res.offline);
+      setLastSyncOffline(res.offline && !res.unauthorized);
+      if (res.unauthorized) await boot.session.end();
       // Keep the local copy of my addresses in step with what the server returned.
       for (const a of res.applied) {
         const body = a.body;
@@ -64,7 +73,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [boot, api]);
 
-  // Fetch the address profile (classes and components). The cached copy keeps forms working offline.
+  // Fetch the address profile (classes and components). It is public; the cached copy keeps forms working offline.
   useEffect(() => {
     if (!api) return;
     api
@@ -93,12 +102,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [boot]);
 
+  const account = useSyncExternalStoreSnapshot(boot?.session ?? null);
+
   if (!boot || !api) return null;
   return (
-    <Ctx.Provider value={{ deviceId: boot.deviceId, api, outbox: boot.outbox, mine: boot.mine, profile, profileError, sync, syncing, lastSyncOffline }}>
+    <Ctx.Provider value={{ api, outbox: boot.outbox, mine: boot.mine, session: boot.session, account, profile, profileError, sync, syncing, lastSyncOffline }}>
       {children}
     </Ctx.Provider>
   );
+}
+
+function useSyncExternalStoreSnapshot(session: Session | null): SessionSnapshot {
+  const empty = useRef<SessionSnapshot>({ hasToken: false, expired: false, anonymous: true, phoneLast4: null });
+  const cache = useRef<{ s: string; v: SessionSnapshot } | null>(null);
+  const get = () => {
+    if (!session) return empty.current;
+    const v = session.snapshot();
+    const s = JSON.stringify(v);
+    if (!cache.current || cache.current.s !== s) cache.current = { s, v };
+    return cache.current.v;
+  };
+  const subscribe = (fn: () => void) => (session ? session.subscribe(fn) : () => {});
+  return useSyncExternalStore(subscribe, get, get);
 }
 
 export function useApp(): AppValue {

@@ -36,6 +36,18 @@ export default function Home() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
       ListHeaderComponent={
         <View>
+          {app.account.expired ? (
+            <Banner tone="error">
+              <Text style={{ color: theme.danger, fontWeight: "600", marginBottom: 6 }}>You were signed out. Changes stay on this phone until you sign in.</Text>
+              <Button title="Sign in with my phone" kind="danger" onPress={() => router.push("/sign-in")} />
+              <Button title="Start a new anonymous account" kind="secondary" onPress={() => void app.session.startFresh().then(() => app.sync())} style={{ marginBottom: 0 }} />
+            </Banner>
+          ) : app.account.anonymous && items.length > 0 ? (
+            <Banner tone="info">
+              <Text style={{ color: theme.primary, fontWeight: "600", marginBottom: 6 }}>Protect your addresses. Sign in with your phone so you keep them if you change phones.</Text>
+              <Button title="Sign in with my phone" kind="secondary" onPress={() => router.push("/sign-in")} style={{ marginBottom: 0 }} />
+            </Banner>
+          ) : null}
           {app.profileError && !app.profile ? <Banner tone="error">Address formats could not be loaded. Connect to the internet once to download them.</Banner> : null}
           {app.profile && !app.profile.profile.confirmed ? (
             <Banner tone="info">Address formats are a working draft until the national standard is confirmed.</Banner>
@@ -43,7 +55,7 @@ export default function Home() {
           {queue.pending > 0 ? (
             <Banner tone="warn">
               <Text style={{ color: theme.warn, fontWeight: "600", marginBottom: 6 }}>
-                {queue.pending} change{queue.pending === 1 ? "" : "s"} waiting to upload{app.lastSyncOffline ? " (no connection)" : ""}
+                {queue.pending} change{queue.pending === 1 ? "" : "s"} waiting to upload{app.lastSyncOffline ? " (no connection or server busy)" : ""}
               </Text>
               <Button title="Upload now" kind="secondary" busy={app.syncing} onPress={() => void app.sync()} style={{ marginBottom: 0 }} />
             </Banner>

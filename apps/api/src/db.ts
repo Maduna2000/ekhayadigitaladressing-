@@ -12,6 +12,13 @@ export interface D1Like {
 
 export interface Env {
   DB: D1Like;
+  /** Secret used to key phone and code hashes. Set with `wrangler secret put AUTH_SECRET` (32+ random characters). */
+  AUTH_SECRET?: string;
+  /** "production" disables the console code sender, so a missing SMS gateway fails closed. */
+  ENVIRONMENT?: string;
+  /** HTTPS endpoint that sends an SMS. Receives POST {to, message} with `Authorization: Bearer <token>`. */
+  OTP_WEBHOOK_URL?: string;
+  OTP_WEBHOOK_TOKEN?: string;
 }
 
 export const PROFILE_CODE = "SZNS-ISO19160";

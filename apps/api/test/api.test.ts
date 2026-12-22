@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { createTestD1 } from "./d1";
 
-const ALICE = "device-alice-0001";
-const BOB = "device-bob-00002";
-const CARA = "device-cara-0003";
+let ALICE = "";
+let BOB = "";
+let CARA = "";
 
 const street = {
   class: "street",
@@ -16,19 +16,31 @@ const street = {
 };
 
 let app: ReturnType<typeof createApp>;
-let env: { DB: ReturnType<typeof createTestD1> };
+let env: { DB: ReturnType<typeof createTestD1>; AUTH_SECRET: string };
+let ipCounter = 0;
 
-beforeEach(() => {
+/** A new anonymous account, each from its own IP so sign-up limits do not interfere. */
+async function signup(): Promise<string> {
+  const ip = `10.1.${Math.floor(++ipCounter / 250)}.${ipCounter % 250}`;
+  const res = await app.request("/v1/auth/anonymous", { method: "POST", headers: { "cf-connecting-ip": ip } }, env);
+  return ((await res.json()) as any).token;
+}
+
+beforeEach(async () => {
   app = createApp();
-  env = { DB: createTestD1() };
+  env = { DB: createTestD1(), AUTH_SECRET: "test-secret-test-secret-1234" };
+  ALICE = await signup();
+  BOB = await signup();
+  CARA = await signup();
 });
 
-async function call(method: string, path: string, body?: unknown, device?: string) {
+/** `token` defaults to Alice; pass null to send no credentials. */
+async function call(method: string, path: string, body?: unknown, token: string | null = ALICE) {
   const res = await app.request(
     path,
     {
       method,
-      headers: { "content-type": "application/json", ...(device ? { "x-device-id": device } : {}) },
+      headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
       body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
     },
     env,
@@ -60,8 +72,11 @@ describe("basics", () => {
     expect(body.postcodes.some((p: any) => p.code === "M202")).toBe(true);
   });
 
-  it("requires a device id for writes and valid JSON", async () => {
-    expect((await call("POST", "/v1/addresses", street)).status).toBe(401);
+  it("requires sign-in for addresses, sync and nearby, and rejects bad JSON", async () => {
+    expect((await call("POST", "/v1/addresses", street, null)).status).toBe(401);
+    expect((await call("GET", "/v1/addresses/nearby?lat=-26.5&lng=31.3", undefined, null)).status).toBe(401);
+    expect((await call("POST", "/v1/sync", { ops: [] }, null)).status).toBe(401);
+    expect((await call("GET", "/v1/profile", undefined, null)).status).toBe(200);
     const bad = await call("POST", "/v1/addresses", "{nope", ALICE);
     expect(bad.status).toBe(400);
     expect(bad.body.error.code).toBe("invalid_json");
@@ -181,7 +196,7 @@ describe("evidence and confidence", () => {
     expect(sig("attestation")).toMatchObject({ best_score: 1, contributors: 1 });
     expect(sig("gps_dwell")).toMatchObject({ best_score: 0, contributors: 0 });
     expect((await call("GET", `/v1/addresses/${id}`, undefined, BOB)).body.is_mine).toBe(false);
-    expect((await call("GET", `/v1/addresses/${id}`)).body.is_mine).toBe(false);
+    expect((await call("GET", `/v1/addresses/${id}`, undefined, CARA)).body.is_mine).toBe(false);
   });
 
   it("scores dwell from samples and rejects implausible times", async () => {

@@ -7,7 +7,7 @@ import { Screen } from "@/components/Screen";
 import { Banner, Button, Card, Chip, Field, Heading, Muted, confirm, notify, theme } from "@/components/ui";
 import { buildCreateInput, fixQuality, missingRequired, previewFormatted, usableFix } from "@/core/form";
 import { ensureLocationPermission, getBestFix } from "@/platform/location";
-import { newId } from "@/platform/device";
+import { newId } from "@/platform/ids";
 
 const QUALITY_TEXT = { good: "Good", fair: "Fair", poor: "Weak" } as const;
 

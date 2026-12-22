@@ -75,3 +75,16 @@ export interface SyncResultItem {
   status: number;
   body: unknown;
 }
+
+export interface SessionResponse {
+  token: string;
+  expires_at: string;
+  user: { anonymous: boolean; phone_last4: string | null };
+  /** True when signing in joined this phone's earlier account with the one used on this device. */
+  merged?: boolean;
+}
+
+export interface MeResponse {
+  anonymous: boolean;
+  phone_last4: string | null;
+}

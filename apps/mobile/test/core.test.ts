@@ -4,6 +4,9 @@ import { HttpError, NetworkError, createApi } from "../src/core/api";
 import { memoryKV } from "../src/core/kv";
 import { Outbox } from "../src/core/outbox";
 import { MineStore } from "../src/core/mine";
+import { Session, type TokenStore } from "../src/core/session";
+import { restoreMine } from "../src/core/restore";
+import { describeError } from "../src/core/errors";
 import { buildCreateInput, fixQuality, missingRequired, previewFormatted } from "../src/core/form";
 import { DwellSession } from "../src/core/dwell";
 import { FixCollector } from "../src/core/fixes";
@@ -30,15 +33,15 @@ function fakeApi(handler: (ops: SyncOp[]) => Promise<{ index: number; status: nu
 
 describe("api client", () => {
   const mk = (res: Response | Error) =>
-    createApi({ baseUrl: "https://x.test/", deviceId: "device-abcd-1234", fetchImpl: (async () => { if (res instanceof Error) throw res; return res; }) as any });
+    createApi({ baseUrl: "https://x.test/", getToken: () => "ekh_token", fetchImpl: (async () => { if (res instanceof Error) throw res; return res; }) as any });
 
-  it("sends the device id and parses JSON", async () => {
+  it("sends the session token and parses JSON", async () => {
     const f = vi.fn(async () => new Response(JSON.stringify({ results: [] }), { status: 200 }));
-    const api = createApi({ baseUrl: "https://x.test/", deviceId: "device-abcd-1234", fetchImpl: f as any });
+    const api = createApi({ baseUrl: "https://x.test/", getToken: () => "ekh_secret", fetchImpl: f as any });
     await api.nearby(-26.5, 31.3, 100);
     const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://x.test/v1/addresses/nearby?lat=-26.5&lng=31.3&r=100");
-    expect((init.headers as any)["x-device-id"]).toBe("device-abcd-1234");
+    expect((init.headers as any).authorization).toBe("Bearer ekh_secret");
   });
   it("turns API errors into HttpError and connection problems into NetworkError", async () => {
     const err = await mk(new Response(JSON.stringify({ error: { code: "duplicate", message: "dup", details: { existing_id: "a" } } }), { status: 409 })).getAddress("x").catch((e) => e);
@@ -227,5 +230,122 @@ describe("fix collector and labels", () => {
     for (const s of ["provisional", "probable", "verified", "disputed", "stale"]) expect(stateInfo(s).label).toBeTruthy();
     expect(stateInfo("weird").label).toBe("Provisional");
     expect(formatDuration(605)).toBe("10:05");
+  });
+});
+
+const tokenStore = (initial: string | null = null): TokenStore & { value: string | null } => {
+  const t = { value: initial, get: async () => t.value, set: async (v: string) => void (t.value = v), clear: async () => void (t.value = null) };
+  return t;
+};
+const sessionRes = (token: string, anonymous = true, last4: string | null = null) => ({ token, expires_at: "x", user: { anonymous, phone_last4: last4 } });
+
+describe("auth in the api client", () => {
+  it("sends no token when signed out, and none when creating an anonymous account", async () => {
+    const f = vi.fn(async () => new Response(JSON.stringify({}), { status: 201 }));
+    let token: string | null = "ekh_old";
+    const api = createApi({ baseUrl: "https://x.test", getToken: () => token, fetchImpl: f as any });
+    await api.anonymous();
+    expect(((f.mock.calls[0] as any)[1].headers as any).authorization).toBeUndefined();
+    token = null;
+    await api.getProfile();
+    expect(((f.mock.calls[1] as any)[1].headers as any).authorization).toBeUndefined();
+  });
+
+  it("calls onUnauthorized on 401 only when a token was sent, and reads Retry-After", async () => {
+    const onUnauthorized = vi.fn();
+    const f = vi.fn(async () => new Response(JSON.stringify({ error: { code: "unauthenticated", message: "Sign in" } }), { status: 401 }));
+    const withToken = createApi({ baseUrl: "https://x.test", getToken: () => "ekh_t", onUnauthorized, fetchImpl: f as any });
+    await withToken.nearby(-26.5, 31.3).catch(() => undefined);
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    const noToken = createApi({ baseUrl: "https://x.test", getToken: () => null, onUnauthorized, fetchImpl: f as any });
+    await noToken.nearby(-26.5, 31.3).catch(() => undefined);
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+
+    const limited = createApi({
+      baseUrl: "https://x.test", getToken: () => "ekh_t",
+      fetchImpl: (async () => new Response(JSON.stringify({ error: { code: "rate_limited", message: "slow" } }), { status: 429, headers: { "retry-after": "540" } })) as any,
+    });
+    const e = await limited.requestCode("76123456").catch((x) => x);
+    expect(e).toMatchObject({ status: 429, retryAfterSec: 540 });
+    expect(describeError(e)).toMatch(/9 minutes/);
+    expect(describeError(new NetworkError("x"))).toMatch(/No connection/);
+  });
+});
+
+describe("outbox and sign-in", () => {
+  it("keeps everything queued when the session is rejected, and says so", async () => {
+    const box = new Outbox(memoryKV(), newId);
+    await box.enqueue(createEvt("e-00000001"));
+    const api = fakeApi(async () => { throw new HttpError(401, "unauthenticated", "Sign in"); });
+    const r = await box.flush(api);
+    expect(r).toMatchObject({ unauthorized: true, offline: true, failed: 0 });
+    expect(box.pending()).toHaveLength(1);
+    expect(box.failed()).toHaveLength(0);
+  });
+});
+
+describe("session", () => {
+  it("creates an anonymous account on first use and stores the token", async () => {
+    const tokens = tokenStore();
+    const s = new Session(tokens, memoryKV());
+    await s.load();
+    const api = { anonymous: vi.fn(async () => sessionRes("ekh_one")) };
+    expect(await s.ensure(api)).toBe(true);
+    expect(tokens.value).toBe("ekh_one");
+    expect(s.snapshot()).toMatchObject({ hasToken: true, anonymous: true, expired: false });
+    expect(await s.ensure(api)).toBe(true);
+    expect(api.anonymous).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays quiet when offline and tries again later", async () => {
+    const s = new Session(tokenStore(), memoryKV());
+    await s.load();
+    let up = false;
+    const api = { anonymous: async () => { if (!up) throw new NetworkError("offline"); return sessionRes("ekh_two"); } };
+    expect(await s.ensure(api)).toBe(false);
+    up = true;
+    expect(await s.ensure(api)).toBe(true);
+  });
+
+  it("after the server ends the session it does not quietly start a new identity", async () => {
+    const kv = memoryKV();
+    const tokens = tokenStore();
+    const s = new Session(tokens, kv);
+    await s.adopt(sessionRes("ekh_a", false, "3456"));
+    await s.end();
+    expect(tokens.value).toBeNull();
+    const api = { anonymous: vi.fn(async () => sessionRes("ekh_b")) };
+    expect(await s.ensure(api)).toBe(false);
+    expect(api.anonymous).not.toHaveBeenCalled();
+    // The flag survives a restart.
+    const again = new Session(tokens, kv);
+    await again.load();
+    expect(again.snapshot()).toMatchObject({ expired: true, phoneLast4: "3456" });
+    expect(await again.ensure(api)).toBe(false);
+    // Only an explicit choice starts fresh.
+    await again.startFresh();
+    expect(await again.ensure(api)).toBe(true);
+    expect(again.snapshot()).toMatchObject({ anonymous: true, phoneLast4: null, expired: false });
+  });
+
+  it("signing in replaces the token and records the phone", async () => {
+    const tokens = tokenStore("ekh_anon");
+    const s = new Session(tokens, memoryKV());
+    await s.load();
+    await s.adopt(sessionRes("ekh_phone", false, "3456"));
+    expect(tokens.value).toBe("ekh_phone");
+    expect(s.snapshot()).toMatchObject({ anonymous: false, phoneLast4: "3456" });
+  });
+});
+
+describe("restore after sign-in", () => {
+  it("adds addresses from other devices without duplicating local ones", async () => {
+    const mine = new MineStore(memoryKV());
+    await mine.add({ id: "local-1", class: "street", formatted: "Local", position: { ...pin, accuracy_m: 5 }, createdAt: "t" });
+    const view = (id: string) => ({ id, class: "street", formatted: `Addr ${id}`, position: { ...pin, accuracy_m: 6 }, created_at: "2026-12-01T00:00:00Z", confidence: 0.4 }) as any;
+    const added = await restoreMine({ mine: async () => [view("local-1"), view("remote-2")] }, mine);
+    expect(added).toBe(1);
+    expect(mine.list().map((i) => i.id).sort()).toEqual(["local-1", "remote-2"]);
+    expect(mine.get("remote-2")!.view!.confidence).toBe(0.4);
   });
 });

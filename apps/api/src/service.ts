@@ -4,6 +4,7 @@ import {
 } from "@ekhaya/shared";
 import { ApiError } from "./errors";
 import { PROFILE_CODE, nowIso, type D1Like } from "./db";
+import type { Guard } from "./policy";
 
 // ----------------------------------------------------------------- types ---
 
@@ -74,6 +75,15 @@ export async function getAddress(db: D1Like, id: string, viewer?: string): Promi
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
+}
+
+/** Addresses created by this user, newest first. Used to restore them on a new phone. */
+export async function listMine(db: D1Like, actor: string): Promise<AddressView[]> {
+  const rows = await db
+    .prepare(`SELECT id FROM address WHERE created_by = ? ORDER BY created_at DESC, id LIMIT 50`)
+    .bind(actor)
+    .all<{ id: string }>();
+  return Promise.all(rows.results.map((r) => getAddress(db, r.id, actor)));
 }
 
 export async function getProfile(db: D1Like) {
@@ -147,6 +157,7 @@ export async function createAddress(
   db: D1Like,
   actor: string,
   input: CreateAddressInput,
+  guard?: Guard,
 ): Promise<{ created: boolean; address: AddressView }> {
   // Idempotent retry: same client id from the same device returns the existing record.
   if (input.id) {
@@ -219,6 +230,7 @@ export async function createAddress(
     .first<{ id: string }>();
   if (dup) throw new ApiError(409, "duplicate", "An address with these components already exists", { existing_id: dup.id });
 
+  await guard?.("create_address"); // charged only when a new address is really about to be written
   const id = input.id ?? crypto.randomUUID();
   const now = nowIso();
   const stmts = [
@@ -277,8 +289,9 @@ export async function addEvent(
   actor: string,
   addressId: string,
   input: EventInput,
-  nowMs: number = Date.now(),
+  opts: { now?: number; guard?: Guard } = {},
 ): Promise<EventResult> {
+  const nowMs = opts.now ?? Date.now();
   const addr = await db
     .prepare(`SELECT id, lat, lng, created_by FROM address WHERE id = ?`)
     .bind(addressId)
@@ -337,6 +350,8 @@ export async function addEvent(
       break;
     }
   }
+
+  await opts.guard?.(input.signal === "attestation" ? "attestation" : "event");
 
   let eventId: number;
   try {

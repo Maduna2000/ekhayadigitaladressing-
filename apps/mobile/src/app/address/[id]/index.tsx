@@ -9,7 +9,7 @@ import { Banner, Button, Card, ConfidenceMeter, Field, Heading, Muted, ProgressB
 import { SIGNALS, formatDistance, percent, stateInfo } from "@/core/present";
 import { usableFix } from "@/core/form";
 import { ensureLocationPermission, getBestFix } from "@/platform/location";
-import { newId } from "@/platform/device";
+import { newId } from "@/platform/ids";
 
 export default function AddressScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();

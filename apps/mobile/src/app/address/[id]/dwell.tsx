@@ -9,7 +9,7 @@ import { formatDuration, percent } from "@/core/present";
 import { Screen } from "@/components/Screen";
 import { Banner, Button, Card, Heading, Muted, ProgressBar, notify, theme } from "@/components/ui";
 import { ensureLocationPermission, watchFixes } from "@/platform/location";
-import { newId } from "@/platform/device";
+import { newId } from "@/platform/ids";
 
 export default function Dwell() {
   const { id } = useLocalSearchParams<{ id: string }>();

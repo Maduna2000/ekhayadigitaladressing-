@@ -57,6 +57,9 @@ export const syncInput = z.object({
     .max(100),
 });
 
+export const phoneInput = z.object({ phone: z.string().trim().min(6).max(24) });
+export const otpVerifyInput = phoneInput.extend({ code: z.string().regex(/^[0-9]{6}$/, "must be 6 digits") });
+
 export type AliasInput = z.infer<typeof aliasInput>;
 export type CreateAddressInput = z.infer<typeof createAddressInput>;
 export type EventInput = z.infer<typeof eventInput>;
