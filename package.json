@@ -1,0 +1,16 @@
+{
+  "name": "ekhaya",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "test:schema": "python3 db/test_schema.py",
+    "check": "pnpm typecheck && pnpm test && pnpm test:schema"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "vitest": "^4.1.0",
+    "@types/node": "^22.10.0"
+  }
+}

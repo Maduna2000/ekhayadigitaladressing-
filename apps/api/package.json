@@ -1,0 +1,22 @@
+{
+  "name": "@ekhaya/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "migrate:local": "wrangler d1 migrations apply ekhaya --local",
+    "migrate:remote": "wrangler d1 migrations apply ekhaya --remote",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ekhaya/shared": "workspace:*",
+    "hono": "^4.6.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

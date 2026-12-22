@@ -77,4 +77,22 @@ for bad_sql in (
         continue
     raise AssertionError("constraint not enforced: " + bad_sql)
 
+
+# Migration 0003: one attestation per actor, idempotent client event ids
+db.execute("INSERT INTO address_event (address_id, signal, score, actor_id) VALUES ('a-rural','attestation',1,'bob')")
+for bad_sql in (
+    "INSERT INTO address_event (address_id, signal, score, actor_id) VALUES ('a-rural','attestation',1,'bob')",
+):
+    try:
+        db.execute(bad_sql)
+    except sqlite3.IntegrityError:
+        continue
+    raise AssertionError("duplicate attestation allowed")
+db.execute("INSERT INTO address_event (address_id, signal, score, client_event_id) VALUES ('a-urban','gps_dwell',0.1,'evt-1')")
+try:
+    db.execute("INSERT INTO address_event (address_id, signal, score, client_event_id) VALUES ('a-urban','gps_dwell',0.1,'evt-1')")
+    raise AssertionError("duplicate client_event_id allowed")
+except sqlite3.IntegrityError:
+    pass
+
 print("schema OK:", db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table'").fetchone()[0], "tables; confidence", round(conf["a-rural"], 2))

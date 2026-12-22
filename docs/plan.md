@@ -70,6 +70,19 @@ Each milestone ends with something demonstrable. Rough sizes assume about 10 hou
 
 Total is about 11-12 part-time weeks to a field-tested MVP.
 
+## Business console track (added after the first plan)
+
+Banks, insurers, lenders and couriers need to check their customers' addresses. That is a second product surface on the same data, and it is also how Ekhaya earns revenue. UI prompts for it are in `docs/stitch-prompts.md`.
+
+What it adds on the backend (none of this exists yet):
+
+- Organisations, staff users and roles; API keys and a sandbox.
+- Verification requests with **customer consent** before an exact location is shared.
+- Webhooks, usage metering for billing, and an audit log of who looked up what.
+- Coarse-by-default results: state, confidence and signal breakdown, not raw location history.
+
+Suggested placement: design with Stitch now, build the web console after M5 (field test), so real confidence data shapes it. A thin read-only console (lookup plus result page) could come earlier as a demo for bank and insurer conversations.
+
 ## Parallel track: non-code work (start now, do not wait for M0)
 
 These unblock the product and cost almost no build time:
